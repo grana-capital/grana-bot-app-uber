@@ -32,48 +32,48 @@
 const $=s=>document.querySelector(s), esc=s=>GB.esc(String(s==null?'':s));
 const tag=(t,c)=>'<span class="ub-tag '+(c||'')+'">'+esc(t)+'</span>';
 
-function desenhar(d){
-  const c=d.conta||{}, conectado=!!d.conectado;
-  $('#quem').innerHTML=conectado
-    ? 'Conta conectada'+(c.nome?' como <b>'+esc(c.nome)+'</b>':'')+'.'
+function draw(d){
+  const c=d.account||{}, connected=!!d.connected;
+  $('#quem').innerHTML=connected
+    ? 'Conta conectada'+(c.name?' como <b>'+esc(c.name)+'</b>':'')+'.'
     : 'Nenhuma conta conectada. Abra o app em Apps → Uber → Conectar a Uber.';
 
-  const cr=d.corrida||{}, t=cr.corrida, linha=(a,b,k)=>b?'<dt>'+a+'</dt><dd'+(k?' class="'+k+'"':'')+'>'+esc(b)+'</dd>':'';
-  $('#atual').innerHTML='<h2>Corrida agora</h2>'+(cr.erro?'<p class="ub-v">'+esc(cr.erro.mensagem)+'</p>'
-    :!t?'<p class="ub-v">'+(cr.ativa===false?'Nenhuma corrida em andamento.':'A Uber não informou se há corrida. Confira no aplicativo dela.')+'</p>'
-    :'<p class="ub-big">'+esc(t.situacao)+'</p><dl class="ub-kv">'+linha('Previsão',t.previsao)+linha('Motorista',t.motorista+(t.nota?' · '+t.nota+'★':''))
-      +linha('Carro',t.carro)+linha('Placa',t.placa)+linha('PIN',t.pin,'ub-pin')+linha('Valor',t.preco)+'</dl>');
+  const cr=d.ride||{}, t=cr.ride, row=(a,b,k)=>b?'<dt>'+a+'</dt><dd'+(k?' class="'+k+'"':'')+'>'+esc(b)+'</dd>':'';
+  $('#atual').innerHTML='<h2>Corrida agora</h2>'+(cr.error?'<p class="ub-v">'+esc(cr.error.message)+'</p>'
+    :!t?'<p class="ub-v">'+(cr.active===false?'Nenhuma corrida em andamento.':'A Uber não informou se há corrida. Confira no aplicativo dela.')+'</p>'
+    :'<p class="ub-big">'+esc(t.status)+'</p><dl class="ub-kv">'+row('Previsão',t.eta)+row('Motorista',t.driver+(t.rating?' · '+t.rating+'★':''))
+      +row('Carro',t.vehicle)+row('Placa',t.plate)+row('PIN',t.pin,'ub-pin')+row('Valor',t.price)+'</dl>');
 
   $('#conta').innerHTML='<h2>Conta e tetos</h2><dl class="ub-kv">'+
-    '<dt>Situação</dt><dd>'+(conectado?tag('Conectada','ok'):tag('Sem conta','bad'))+'</dd>'+
-    '<dt>Por corrida</dt><dd>'+(d.teto_corrida?esc(d.teto_corrida):'<span class="ub-n">sem teto: só cota</span>')+'</dd>'+
-    '<dt>Por dia (24 h)</dt><dd>'+(d.teto_24h?esc(d.teto_24h):'<span class="ub-n">sem teto: só cota</span>')+'</dd>'+
-    '<dt>Pode pedir</dt><dd>'+(d.pode_pedir?tag('sim','ok'):tag('não','warn'))+'</dd>'+
-    '</dl>'+(d.pode_pedir?'':'<p class="ub-n" style="margin-top:10px">Sem conta conectada ou sem teto, o app só mostra preços.</p>');
+    '<dt>Situação</dt><dd>'+(connected?tag('Conectada','ok'):tag('Sem conta','bad'))+'</dd>'+
+    '<dt>Por corrida</dt><dd>'+(d.per_ride?esc(d.per_ride):'<span class="ub-n">sem teto: só cota</span>')+'</dd>'+
+    '<dt>Por dia (24 h)</dt><dd>'+(d.per_day?esc(d.per_day):'<span class="ub-n">sem teto: só cota</span>')+'</dd>'+
+    '<dt>Pode pedir</dt><dd>'+(d.can_request?tag('sim','ok'):tag('não','warn'))+'</dd>'+
+    '</dl>'+(d.can_request?'':'<p class="ub-n" style="margin-top:10px">Sem conta conectada ou sem teto, o app só mostra preços.</p>');
 
-  const g=d.gastos||{};
-  if(g.erro){
-    $('#mes').innerHTML='<p class="ub-v">'+esc((g.erro&&g.erro.mensagem)||'Não consegui ler os gastos agora.')+'</p>';
+  const g=d.spending||{};
+  if(g.error){
+    $('#mes').innerHTML='<p class="ub-v">'+esc((g.error&&g.error.mensagem)||'Não consegui ler os gastos agora.')+'</p>';
     $('#lista').innerHTML='<p class="ub-v">—</p>'; return;
   }
-  const L=g.corridas||[];
-  $('#mes').innerHTML='<p class="ub-big">'+esc(g.total||'R$ 0,00')+'</p><p class="ub-n">'+L.length+(L.length===1?' corrida':' corridas')+' neste mês'+(g.incompleto?'. O total pode ser maior: faltou ler alguma corrida.':'')+'</p>';
+  const L=g.rides||[];
+  $('#mes').innerHTML='<p class="ub-big">'+esc(g.total||'R$ 0,00')+'</p><p class="ub-n">'+L.length+(L.length===1?' corrida':' corridas')+' neste mês'+(g.incomplete?'. O total pode ser maior: faltou ler alguma corrida.':'')+'</p>';
   $('#lista').innerHTML=L.length?'<table class="ub-tb"><tr><th>Quando</th><th>Corrida</th><th class="r">Valor</th></tr>'+
-    L.slice(0,20).map(x=>'<tr><td>'+esc(x.quando||'—')+'</td><td>'+esc(x.titulo||'Corrida')+'</td><td class="r">'+esc(x.valor||'—')+'</td></tr>').join('')+
+    L.slice(0,20).map(x=>'<tr><td>'+esc(x.when||'—')+'</td><td>'+esc(x.title||'Corrida')+'</td><td class="r">'+esc(x.value||'—')+'</td></tr>').join('')+
     '</table>'+(L.length>20?'<p class="ub-n">Mostrando 20 de '+L.length+'.</p>':''):'<p class="ub-v">Nenhuma corrida neste mês.</p>';
 }
 
 let tm=null;
-function ler(){
-  GB.dados('servico',{nome:'resumo'}).then(r=>{
-    const d=r||{}; desenhar(d);
-    const t=(d.corrida||{}).corrida;
-    clearTimeout(tm); if(t) tm=setTimeout(ler,15000);
+function read(){
+  GB.dados('servico',{nome:'summary'}).then(r=>{
+    const d=r||{}; draw(d);
+    const t=(d.ride||{}).ride;
+    clearTimeout(tm); if(t) tm=setTimeout(read,15000);
   },()=>{
     $('#quem').textContent='Não consegui falar com a Uber agora.';
     ['#atual','#conta','#mes','#lista'].forEach(s=>{$(s).innerHTML='<p class="ub-v">Tente de novo em instantes.</p>'});
-    clearTimeout(tm); tm=setTimeout(ler,20000);
+    clearTimeout(tm); tm=setTimeout(read,20000);
   });
 }
-ler();
+read();
 </script>

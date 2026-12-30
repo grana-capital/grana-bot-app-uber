@@ -13,14 +13,22 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 BOT = os.environ.get("GRANA_BOT", "")   # pasta do código do Grana Bot: este teste usa o roteador de verdade
 if not os.path.isfile(os.path.join(BOT, "router", "router.py")):
     sys.exit("defina GRANA_BOT=<pasta do grana-bot> para rodar este teste")
-sys.path[:0] = [AQUI, os.path.dirname(AQUI), os.path.join(BOT, "router")]
+sys.path[:0] = [AQUI, os.path.join(BOT, "router")]
 CASA = tempfile.mkdtemp(prefix="uber-rotas-")
 os.environ["HERMES_HOME"] = CASA
 import router as R  # noqa: E402
+
+os.mkdir(CASA + "/catalog")                          # the catalog of this test is this repository, not the published commit
+os.symlink(os.path.dirname(AQUI), CASA + "/catalog/uber")
+with open(CASA + "/catalog.json", "w") as f:
+    json.dump({"apps": [{"id": "uber", "repo": "grana-capital/grana-bot-app-uber", "commit": "0" * 40}]}, f)
+R.APPS.pasta, R.APPS.lista = CASA + "/catalog", CASA + "/catalog.json"
 import uber_fake as FK  # noqa: E402
 import uber_fake_fixtures as fx  # noqa: E402
 
-import plugin as P  # noqa: E402
+import load  # noqa: E402
+
+P = load.plugin()
 
 BOM, FALHAS = 0, []
 
@@ -58,7 +66,7 @@ class Maquina(BaseHTTPRequestHandler):
 
     def do_POST(self):
         d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        fn = P.SERVICOS.get(d["nome"]) if d["app"] == "uber" else None
+        fn = P.SERVICES.get(d["nome"]) if d["app"] == "uber" else None
         b = json.dumps(fn(d["params"]) if fn else {}).encode()
         self.send_response(200 if fn else 404)
         self.send_header("Content-Length", str(len(b)))
@@ -77,16 +85,13 @@ def sobe(h):
 
 B, M = sobe(R.H), sobe(Maquina)
 R._conv_req = lambda u, rota, d: urllib.request.Request(f"{M}/{rota}", method="POST", data=json.dumps(d).encode())
-P.grana.ROUTER, P.grana.TOKEN_FILE = B, CASA + "/token"
+P.bridge.ROUTER, P.bridge.TOKEN_FILE = B, CASA + "/token"
 open(CASA + "/token", "w").write(R.maq_token("pessoa"))
-from pathlib import Path  # noqa: E402
-
-os.symlink(P.AQUI / "skills", CASA + "/skills")
-P.AQUI = Path(CASA)      # config.json de teste, sem escrever no pacote
+P.DATA.mkdir(parents=True, exist_ok=True)
 
 
 def tetos(a, b):
-    open(CASA + "/config.json", "w").write(json.dumps({"teto_corrida": a, "teto_dia": b}))
+    (P.DATA / "config.json").write_text(json.dumps({"ride_cap": a, "daily_cap": b}))
 
 
 def req(p, body, h=None):
@@ -104,11 +109,11 @@ def cartoes():
 
 
 FAKE = FK.FakeUber()
-P.UBER.opener, P.UBER.pausa = FAKE.opener, lambda s: None
-P.UBER._vigiar = lambda *a, **k: None
+P.UBER.opener, P.UBER.pause = FAKE.opener, lambda s: None
+P.UBER._start_watch = lambda *a, **k: None
 tetos(100, 300)
-P.UBER._gravar_sessao(P.EU, {"ua": "Mozilla/5.0 (teste)", "cookies": FK.COOKIES, "conta": {"uuid": fx.RIDER, "nome": "Alex"},
-                             "provas": {"m": True, "riders": True}}, {})
+P.UBER._save_session(P.ME, {"ua": "Mozilla/5.0 (teste)", "cookies": FK.COOKIES, "account": {"uuid": fx.RIDER, "name": "Alex"},
+                             "proofs": {"m": True, "riders": True}}, {})
 maq = {"Authorization": "Bearer " + R.maq_token("pessoa")}
 
 
@@ -124,22 +129,22 @@ class Ctx:
 
 P.register(Ctx())
 tool = lambda n, **a: json.loads(Ctx.t[n](a, task_id="x"))  # noqa: E731
-CASA_A = {"origem": "Casa", "destino": "Airport"}
+CASA_A = {"pickup": "Casa", "dropoff": "Airport"}
 
 print("1) o bot prepara; nenhuma ferramenta confirma")
-ok("ferramentas", sorted(Ctx.t) == ["uber_cancelar", "uber_corrida", "uber_estado", "uber_gastos", "uber_opcoes", "uber_pedir"])
-ok("o estado traz as regras", "Pedir" in tool("uber_estado")["regras"])
-ok("cota", len(tool("uber_opcoes", **CASA_A).get("opcoes") or []) >= 2)
-r = tool("uber_pedir", opcao="UberX", **CASA_A)
-ok("prévia sem o id do cartão", r.get("previa") is True and "pid" not in json.dumps(r), str(r)[:200])
+ok("ferramentas", sorted(Ctx.t) == ["uber_cancel", "uber_options", "uber_request", "uber_ride", "uber_spending", "uber_status"])
+ok("o estado traz as regras", "Pedir" in tool("uber_status")["rules"])
+ok("cota", len(tool("uber_options", **CASA_A).get("options") or []) >= 2)
+r = tool("uber_request", option="UberX", **CASA_A)
+ok("prévia sem o id do cartão", r.get("preview") is True and "pid" not in json.dumps(r), str(r)[:200])
 ok("cartão na conversa", len(cartoes()) == 1)
 c = cartoes()[0]
 ok("preço, trajeto, pagamento e botões", c["destaque"] == "R$ 50,00" and [x[0] for x in c["linhas"]][:3] == ["De", "Para", "Pagamento"]
-   and [b["acao"] for b in c["botoes"]] == ["sim", "nao"], str(c)[:300])
+   and [b["acao"] for b in c["botoes"]] == ["yes", "no"], str(c)[:300])
 ok("nenhum carro", "TripRequest" not in FAKE.ops())
 
 print("2) só o toque na área logada chama")
-toque = {"id": c["id"], "acao": "sim", "cid": "conv1"}
+toque = {"id": c["id"], "acao": "yes", "cid": "conv1"}
 LOGADO["v"] = None
 ok("sem login: 401", req("/app/api/apps/uber/cartao", toque)[0] == 401)
 LOGADO["v"] = "outro"
@@ -157,24 +162,24 @@ ok("segundo toque: mesmo resultado, um carro só", d["cartao"]["estado"] == "ok"
 ok("id inventado não chama", req("/app/api/apps/uber/cartao", {**toque, "id": "inventado123"})[1]["cartao"]["fim"].startswith("Este cartão venceu"))
 
 print("3) página, conta, avisos e tetos")
-s, d = R.pag_dados("pessoa", "UberPag00001", "servico", {"nome": "resumo"})
-ok("a página lê o resumo", s == 200 and d["dados"]["conectado"] and "gastos" in d["dados"], str(d)[:200])
-ok("a página não alcança o cartão", R.pag_dados("pessoa", "UberPag00001", "servico", {"nome": "cartao"})[0] == 404)
-ok("página comum não alcança serviço", R.pag_dados("pessoa", "outra0000001", "servico", {"nome": "resumo"})[0] == 404)
+s, d = R.pag_dados("pessoa", "UberPag00001", "servico", {"nome": "summary"})
+ok("a página lê o resumo", s == 200 and d["dados"]["connected"] and "spending" in d["dados"], str(d)[:200])
+ok("a página não alcança o cartão", R.pag_dados("pessoa", "UberPag00001", "servico", {"nome": "card"})[0] == 404)
+ok("página comum não alcança serviço", R.pag_dados("pessoa", "outra0000001", "servico", {"nome": "summary"})[0] == 404)
 ok("conta conectada", req("/app/api/apps/uber/conta", {})[1].get("conectada") is True)
-P.UBER.avisar(P.EU, "O carro está na porta.", "conv1")
+P.UBER.notify(P.ME, "O carro está na porta.", "conv1")
 ok("aviso vai para a conversa e o WhatsApp", R.CONV[("pessoa", "conv1")]["msgs"][-1]["t"] == "O carro está na porta." and WA == ["O carro está na porta."])
-P.UBER._acordar(P.EU)
+P.UBER._wake(P.ME)
 ok("pede máquina ligada", abs(__import__("time").time() - os.path.getmtime(CASA + "/.keep-awake")) < 5)
 for a, b, nome in (("", "", "sem tetos"), (100, "", "um teto só"), (300, 100, "corrida maior que o dia")):
     tetos(a, b)
-    ok(nome + ": só cota", tool("uber_estado")["pode_pedir"] is False)
-ok("cartão de app não instalado é recusado", req("/m/conversa", {"cartao": {"app": "outro", "id": "abcdefgh1"}}, maq)[0] == 400)
+    ok(nome + ": só cota", tool("uber_status")["can_request"] is False)
+ok("cartão de app não instalado é recusado", req("/m/conversa", {"card": {"app": "outro", "id": "abcdefgh1"}}, maq)[0] == 400)
 
 print("4) remover sai da conta")
 R.APPS.remover = lambda u, a, d: (200, {"ok": True})
 s, d = R.app_apps_acao("pessoa", "uber", "remover", {})
-ok("sessão apagada", s == 200 and not os.path.exists(CASA + "/apps-dados/uber/eu/session.json"))
+ok("sessão apagada", s == 200 and not os.path.exists(P.DATA / "me" / "session.json"))
 
 print(f"\n{BOM} ok, {len(FALHAS)} falhas")
 sys.exit(1 if FALHAS else 0)

@@ -1,4 +1,4 @@
-name: testes
+name: tests
 on:
   push:
   pull_request:
@@ -12,5 +12,5 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -q cryptography tzdata
-      - run: python -m compileall -q plugin testes
-      - run: python testes/test_uber.py
+      - run: python -m compileall -q .
+      - run: python tests/test_uber.py

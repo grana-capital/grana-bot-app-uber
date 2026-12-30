@@ -18,7 +18,7 @@ COOKIES = [
 ]
 
 
-class Resposta(io.BytesIO):
+class Response(io.BytesIO):
     def __init__(self, status: int, body: bytes, headers: dict[str, str] | None = None) -> None:
         super().__init__(body)
         self.status = status
@@ -45,7 +45,7 @@ class FakeUber:
         if operation in self.override:
             value = self.override[operation]
             return value(variables) if callable(value) else value
-        tabela = {
+        table = {
             "CurrentUserRidersWeb": fx.user,
             "GetStatus": lambda: fx.status(self.trip),
             "SavedPlaces": fx.saved,
@@ -63,13 +63,13 @@ class FakeUber:
             "TripRequest": lambda: {"tripRequest": {"uuid": fx.TRIP, "errorCode": None, "errorKey": None}},
             "TripCancel": lambda: {"tripCancel": True},
         }
-        return {"data": tabela[operation]()}
+        return {"data": table[operation]()}
 
     def opener(self, jar: Any) -> Any:
         fake = self
 
         class Opener:
-            def open(self, req: Any, timeout: float = 0) -> Resposta:
+            def open(self, req: Any, timeout: float = 0) -> Response:
                 body = json.loads(req.data)
                 op, variables = body["operationName"], body.get("variables") or {}
                 fake.sent.append((op, req.full_url, variables))
@@ -78,8 +78,8 @@ class FakeUber:
                     status, text = answer
                     if status >= 400:
                         raise urllib.error.HTTPError(req.full_url, status, "x", {}, io.BytesIO(text.encode()))
-                    return Resposta(status, text.encode())
-                return Resposta(200, json.dumps(answer).encode())
+                    return Response(status, text.encode())
+                return Response(200, json.dumps(answer).encode())
 
         return Opener()
 
