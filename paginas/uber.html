@@ -1,0 +1,79 @@
+<style>
+.ub-gr{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:0 0 16px}
+.ub-c{background:var(--bg2);border:1px solid var(--line);border-radius:var(--rCartao);padding:14px 16px}
+.ub-c h2{font-size:.78rem;letter-spacing:.04em;text-transform:uppercase;color:var(--dim);margin:0 0 10px;font-weight:600}
+.ub-big{font-family:var(--font-display);font-size:1.5rem;font-weight:650;margin:0}
+.ub-kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:.93rem}
+.ub-kv dt{color:var(--dim)}.ub-kv dd{margin:0;font-weight:550;overflow-wrap:anywhere}
+.ub-tb{width:100%;border-collapse:collapse;font-size:.9rem}
+.ub-tb th,.ub-tb td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+.ub-tb th{color:var(--dim);font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.03em}
+.ub-tb td.r,.ub-tb th.r{text-align:right;white-space:nowrap}
+.ub-tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:.78rem;border:1px solid var(--line2);color:var(--mut)}
+.ub-tag.ok{border-color:var(--okHue);color:var(--okHue)}.ub-tag.warn{border-color:var(--warnLine);color:var(--warnTx,var(--warnLine))}.ub-tag.bad{border-color:var(--badFill);color:var(--badFill)}
+.ub-n{color:var(--dim);font-size:.85rem}.ub-v{color:var(--dim);padding:10px 0}
+.ub-pin{font-variant-numeric:tabular-nums;letter-spacing:.12em;font-weight:650}
+@media(max-width:520px){.ub-big{font-size:1.3rem}.ub-tb{font-size:.85rem}.ub-tb th,.ub-tb td{padding:6px 4px}}
+</style>
+<h1>Uber</h1>
+<p class="ub-n" id="quem">Lendo a sua conta…</p>
+
+<div class="ub-gr" style="margin-top:16px">
+  <div class="ub-c" id="atual"><h2>Corrida agora</h2><p class="ub-v">Lendo…</p></div>
+  <div class="ub-c" id="conta"><h2>Conta e tetos</h2><p class="ub-v">Lendo…</p></div>
+</div>
+
+<div class="ub-c" style="margin-bottom:16px"><h2>Gastos deste mês</h2><div id="mes"><p class="ub-v">Lendo…</p></div></div>
+<div class="ub-c"><h2>Últimas corridas do mês</h2><div id="lista"><p class="ub-v">Lendo…</p></div></div>
+
+<p class="ub-n" style="margin-top:16px">Para pedir, fale no chat: <b>“uber para casa”</b>. O carro só é chamado quando você toca em <b>Chamar o carro</b> no cartão da conversa.</p>
+
+<script>
+const $=s=>document.querySelector(s), esc=s=>GB.esc(String(s==null?'':s));
+const tag=(t,c)=>'<span class="ub-tag '+(c||'')+'">'+esc(t)+'</span>';
+
+function desenhar(d){
+  const c=d.conta||{}, conectado=!!d.conectado;
+  $('#quem').innerHTML=conectado
+    ? 'Conta conectada'+(c.nome?' como <b>'+esc(c.nome)+'</b>':'')+'.'
+    : 'Nenhuma conta conectada. Abra o app em Apps → Uber → Conectar a Uber.';
+
+  const cr=d.corrida||{}, t=cr.corrida, linha=(a,b,k)=>b?'<dt>'+a+'</dt><dd'+(k?' class="'+k+'"':'')+'>'+esc(b)+'</dd>':'';
+  $('#atual').innerHTML='<h2>Corrida agora</h2>'+(cr.erro?'<p class="ub-v">'+esc(cr.erro.mensagem)+'</p>'
+    :!t?'<p class="ub-v">'+(cr.ativa===false?'Nenhuma corrida em andamento.':'A Uber não informou se há corrida. Confira no aplicativo dela.')+'</p>'
+    :'<p class="ub-big">'+esc(t.situacao)+'</p><dl class="ub-kv">'+linha('Previsão',t.previsao)+linha('Motorista',t.motorista+(t.nota?' · '+t.nota+'★':''))
+      +linha('Carro',t.carro)+linha('Placa',t.placa)+linha('PIN',t.pin,'ub-pin')+linha('Valor',t.preco)+'</dl>');
+
+  $('#conta').innerHTML='<h2>Conta e tetos</h2><dl class="ub-kv">'+
+    '<dt>Situação</dt><dd>'+(conectado?tag('Conectada','ok'):tag('Sem conta','bad'))+'</dd>'+
+    '<dt>Por corrida</dt><dd>'+(d.teto_corrida?esc(d.teto_corrida):'<span class="ub-n">sem teto: só cota</span>')+'</dd>'+
+    '<dt>Por dia (24 h)</dt><dd>'+(d.teto_24h?esc(d.teto_24h):'<span class="ub-n">sem teto: só cota</span>')+'</dd>'+
+    '<dt>Pode pedir</dt><dd>'+(d.pode_pedir?tag('sim','ok'):tag('não','warn'))+'</dd>'+
+    '</dl>'+(d.pode_pedir?'':'<p class="ub-n" style="margin-top:10px">Sem conta conectada ou sem teto, o app só mostra preços.</p>');
+
+  const g=d.gastos||{};
+  if(g.erro){
+    $('#mes').innerHTML='<p class="ub-v">'+esc((g.erro&&g.erro.mensagem)||'Não consegui ler os gastos agora.')+'</p>';
+    $('#lista').innerHTML='<p class="ub-v">—</p>'; return;
+  }
+  const L=g.corridas||[];
+  $('#mes').innerHTML='<p class="ub-big">'+esc(g.total||'R$ 0,00')+'</p><p class="ub-n">'+L.length+(L.length===1?' corrida':' corridas')+' neste mês'+(g.incompleto?'. O total pode ser maior: faltou ler alguma corrida.':'')+'</p>';
+  $('#lista').innerHTML=L.length?'<table class="ub-tb"><tr><th>Quando</th><th>Corrida</th><th class="r">Valor</th></tr>'+
+    L.slice(0,20).map(x=>'<tr><td>'+esc(x.quando||'—')+'</td><td>'+esc(x.titulo||'Corrida')+'</td><td class="r">'+esc(x.valor||'—')+'</td></tr>').join('')+
+    '</table>'+(L.length>20?'<p class="ub-n">Mostrando 20 de '+L.length+'.</p>':''):'<p class="ub-v">Nenhuma corrida neste mês.</p>';
+}
+
+let tm=null;
+function ler(){
+  GB.dados('servico',{nome:'resumo'}).then(r=>{
+    const d=r||{}; desenhar(d);
+    const t=(d.corrida||{}).corrida;
+    clearTimeout(tm); if(t) tm=setTimeout(ler,15000);
+  },()=>{
+    $('#quem').textContent='Não consegui falar com a Uber agora.';
+    ['#atual','#conta','#mes','#lista'].forEach(s=>{$(s).innerHTML='<p class="ub-v">Tente de novo em instantes.</p>'});
+    clearTimeout(tm); tm=setTimeout(ler,20000);
+  });
+}
+ler();
+</script>

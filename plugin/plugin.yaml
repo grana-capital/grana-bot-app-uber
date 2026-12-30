@@ -1,0 +1,5 @@
+name: app-uber
+version: 0.2.5
+description: "Uber: cota, pede e acompanha a corrida na conta da própria pessoa. O carro só é chamado pelo toque da pessoa."
+author: Grana Capital
+kind: standalone
