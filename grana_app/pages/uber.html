@@ -63,17 +63,18 @@ function draw(d){
     '</table>'+(L.length>20?'<p class="ub-n">Mostrando 20 de '+L.length+'.</p>':''):'<p class="ub-v">Nenhuma corrida neste mês.</p>';
 }
 
-let tm=null;
-function read(){
-  GB.dados('servico',{nome:'summary'}).then(r=>{
-    const d=r||{}; draw(d);
-    const t=(d.ride||{}).ride;
-    clearTimeout(tm); if(t) tm=setTimeout(read,15000);
-  },()=>{
-    $('#quem').textContent='Não consegui falar com a Uber agora.';
-    ['#atual','#conta','#mes','#lista'].forEach(s=>{$(s).innerHTML='<p class="ub-v">Tente de novo em instantes.</p>'});
-    clearTimeout(tm); tm=setTimeout(read,20000);
-  });
+let tm=null, last='';
+// While a ride is on, read again every 15 s, only with the page on screen: hidden, it must not keep the machine awake.
+const again=ms=>{clearTimeout(tm); tm=setTimeout(()=>{if(GB.visivel()) read()},ms)};
+const load=()=>GB.dados('servico',{nome:'summary'}).then(r=>{clearTimeout(tm); if(((r||{}).ride||{}).ride) again(15000); return r||{}},e=>{again(20000); throw e});
+const show=d=>{last=JSON.stringify(d); draw(d)};
+function fail(){
+  last='';
+  $('#quem').textContent='Não consegui falar com a Uber agora.';
+  ['#atual','#conta','#mes','#lista'].forEach(s=>{$(s).innerHTML='<p class="ub-v">Tente de novo em instantes.</p>'});
 }
+const read=()=>load().then(show,fail);
+// Back on screen: keep what was there, read behind and draw only what changed. An old ride is worse than none, so a failure clears it.
+GB.aoMostrar(async()=>{const d=await load(); return JSON.stringify(d)===last?null:()=>show(d)},{falhou:fail});
 read();
 </script>

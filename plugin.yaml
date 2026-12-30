@@ -1,5 +1,5 @@
 name: app-uber
-version: 0.3.1
+version: 0.3.2
 description: "Peça a corrida pelo chat, veja preço antes e acompanhe o carro até a porta."
 author: Grana Capital
 kind: standalone
