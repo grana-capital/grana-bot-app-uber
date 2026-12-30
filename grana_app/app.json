@@ -2,8 +2,7 @@
  "id": "uber",
  "name": "Uber",
  "category": "Transporte",
- "summary": "Peça a corrida pelo chat, veja preço antes e acompanhe o carro até a porta.",
- "description": "Peça no chat, por exemplo “uber pra casa”. Você vê o endereço, o preço e a forma de pagamento num cartão, e o carro só é chamado quando você toca em Chamar o carro. Depois o Grana Smart avisa motorista, placa, PIN, chegada e valor final.",
+ "about": "Peça no chat, por exemplo “uber pra casa”. Você vê o endereço, o preço e a forma de pagamento num cartão, e o carro só é chamado quando você toca em Chamar o carro. Depois o Grana Smart avisa motorista, placa, PIN, chegada e valor final.",
  "access": [
   {
    "type": "browser",
