@@ -1,5 +1,5 @@
-"""Uber app: the bot's tools, and SERVICES, which Grana Bot calls for the page, the card and the account.
-No tool confirms a ride: only the `card` service does, and it is called by the person's tap."""
+"""Uber app: the bot's tools, and RPC, which Grana Bot calls for the page, the card and the account.
+No tool confirms a ride: only `grana.card` does, and it is called by the person's tap."""
 import json
 import logging
 import os
@@ -13,7 +13,8 @@ from .uber_app import CARD_TTL, Uber
 
 logger = logging.getLogger(__name__)
 HERE = Path(__file__).parent
-DATA = Path(grana_kit.HOME) / "app-data" / "uber"
+APP = grana_kit.app(__file__)
+DATA = APP.data
 ME = "me"      # the machine belongs to one person
 _TAP = threading.Lock()
 
@@ -43,7 +44,7 @@ _DONE = Pending(str(DATA / "done.json"))   # a second tap gets the same result
 
 def _limits() -> dict:
     try:
-        c = json.loads((DATA / "config.json").read_text("utf-8"))
+        c = APP.config()
         ride, day = int(c.get("ride_cap") or 0), int(c.get("daily_cap") or 0)
     except (OSError, ValueError, TypeError):
         ride = day = 0
@@ -60,7 +61,7 @@ def card(pid: str, r: dict, state: str = "", result: str = "") -> dict:
     note = "" if cx else ("Táxi com taxímetro: o valor final depende do trajeto. " if r.get("is_range") else
                           "Se o preço subir até R$ 1 antes do pedido, o carro é chamado mesmo assim. ") + \
         "A cobrança é na sua conta da Uber."
-    return {"app": "uber", "id": pid, "title": "Cancelar a corrida?" if cx else r.get("option") or "Corrida",
+    return {"id": pid, "title": "Cancelar a corrida?" if cx else r.get("option") or "Corrida",
             "highlight": r.get("fee") if cx else r.get("price"), "rows": rows, "note": note,
             "notice": ("A taxa mudou. Confira o valor novo." if cx else "O preço subiu. Confira o valor novo.") if r.get("rose") else "",
             "buttons": [{"action": "yes", "label": "Cancelar corrida" if cx else "Chamar o carro", "primary": True},
@@ -70,12 +71,12 @@ def card(pid: str, r: dict, state: str = "", result: str = "") -> dict:
 
 def _post_card(user, pid, summary) -> str:
     text = "Confira a taxa e decida no cartão." if summary.get("kind") == "cx" else "Confira a corrida e decida no cartão."
-    return str(grana_kit.say(text, card=card(pid, summary)).get("id") or "")
+    return str(APP.say(text, card=card(pid, summary)).get("id") or "")
 
 
 UBER = Uber(DATA, log=lambda **k: logger.info("%s", json.dumps(k, ensure_ascii=False, default=str)),
-            notify=lambda user, text, cid: grana_kit.say(text, cid=cid, notify=True),
-            card=_post_card, nav=grana_kit.Browser(), limits=_limits, wake=lambda user: grana_kit.keep_awake(),
+            notify=lambda user, text, cid: APP.say(text, cid=cid, notify=True),
+            card=_post_card, nav=grana_kit.login_browser(), limits=_limits, wake=lambda user: grana_kit.keep_awake(),
             pending=Pending(str(DATA / "pending.json")))
 
 RESULT = {"done": "Carro pedido. Eu aviso aqui quando houver motorista.", "cancelled": "Corrida cancelada.",
@@ -126,13 +127,13 @@ def _connect(p: dict) -> dict:
     return {"session_id": d.get("sid")} if st == 200 else {"error": d.get("error") or "Não consegui abrir o navegador agora."}
 
 
-SERVICES = {
+RPC = {
     "summary": lambda p: {**UBER.state(ME), "ride": UBER.ride(ME), "spending": UBER.spending(ME)},
-    "card": _tap,
-    "leave_warning": lambda p: {"text": UBER.leave_warning(ME)},
-    "account": _account,
-    "account_connect": _connect,
-    "account_disconnect": lambda p: UBER.disconnect(ME),
+    "grana.card": _tap,
+    "grana.leave_warning": lambda p: {"text": UBER.leave_warning(ME)},
+    "grana.account": _account,
+    "grana.account_connect": _connect,
+    "grana.account_disconnect": lambda p: UBER.disconnect(ME),
 }
 
 
@@ -166,6 +167,8 @@ _TOOLS = [
 
 
 def register(ctx):
+    for name, fn in RPC.items():
+        ctx.register_rpc(name, lambda p, _fn=fn, **kw: _fn(p))
     ctx.register_skill("uber", HERE / "skills" / "uber" / "SKILL.md",
                        "Use quando o usuário fala de Uber, corrida, táxi, motorista, carro para ir a algum lugar.")
     for name, desc, params, fn, emoji in _TOOLS:

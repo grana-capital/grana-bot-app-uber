@@ -18,6 +18,7 @@
 <h1>Uber</h1>
 <p class="ub-n" id="quem">Lendo a sua conta…</p>
 
+<p style="margin-top:16px"><button type="button" class="btn pri" id="pedir">Pedir um Uber</button></p>
 <div class="ub-gr" style="margin-top:16px">
   <div class="ub-c" id="atual"><h2>Corrida agora</h2><p class="ub-v">Lendo…</p></div>
   <div class="ub-c" id="conta"><h2>Conta e tetos</h2><p class="ub-v">Lendo…</p></div>
@@ -26,7 +27,7 @@
 <div class="ub-c" style="margin-bottom:16px"><h2>Gastos deste mês</h2><div id="mes"><p class="ub-v">Lendo…</p></div></div>
 <div class="ub-c"><h2>Últimas corridas do mês</h2><div id="lista"><p class="ub-v">Lendo…</p></div></div>
 
-<p class="ub-n" style="margin-top:16px">Para pedir, fale no chat: <b>“uber para casa”</b>. O carro só é chamado quando você toca em <b>Chamar o carro</b> no cartão da conversa.</p>
+<p class="ub-n">Você diz o destino na conversa. O carro só é chamado quando você toca em <b>Chamar o carro</b> no cartão da conversa.</p>
 
 <script>
 const $=s=>document.querySelector(s), esc=s=>GB.esc(String(s==null?'':s));
@@ -67,10 +68,11 @@ let tm=null, last='';
 // While a ride is on, read again every 15 s, only with the page on screen: hidden, it must not keep the machine awake.
 const again=ms=>{clearTimeout(tm); tm=setTimeout(()=>{if(GB.visivel()) read()},ms)};
 const load=()=>GB.servico('summary').then(r=>{clearTimeout(tm); if(((r||{}).ride||{}).ride) again(15000); return r||{}},e=>{again(20000); throw e});
-const show=d=>{last=JSON.stringify(d); draw(d)};
+const show=d=>{last=JSON.stringify(d); draw(d); GB.contexto(d)};
+$('#pedir').onclick=()=>GB.pedir('Quero um Uber para ');
 GB.aoEsconderValores(()=>{if(last) draw(JSON.parse(last))});
 function fail(){
-  last='';
+  last=''; GB.contexto({erro:'a página não conseguiu falar com a Uber'});
   $('#quem').textContent='Não consegui falar com a Uber agora.';
   ['#atual','#conta','#mes','#lista'].forEach(s=>{$(s).innerHTML='<p class="ub-v">Tente de novo em instantes.</p>'});
 }

@@ -1,5 +1,5 @@
 name: app-uber
-version: 0.3.5
+version: 0.4.0
 description: "Peça a corrida pelo chat, veja preço antes e acompanhe o carro até a porta."
 author: Grana Capital
 kind: standalone
@@ -10,3 +10,6 @@ provides_tools:
   - uber_cancel
   - uber_ride
   - uber_spending
+config_schema:
+  ride_cap: {"type": "int", "label": "Teto por corrida, em reais", "description": "Acima disso, nenhum carro é chamado.", "min": 5, "max": 1000, "formerly": "teto_corrida"}
+  daily_cap: {"type": "int", "label": "Teto por 24 horas, em reais", "description": "Soma dos pedidos feitos pelo app. Sem os dois tetos, o app só mostra preços.", "min": 5, "max": 5000, "formerly": "teto_dia"}

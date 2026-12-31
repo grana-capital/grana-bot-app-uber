@@ -3,18 +3,24 @@
 post(route, body)   raw call to the router, as this machine
 account(name, ...)  read the person's Grana Smart account
 say(text, ...)      message in the chat, with an optional card; notify=True reaches the person
+app(__file__)       this app: its id, folders, answers, what its pages saved, and say() already signed
 keep_awake()        one heartbeat: the machine stays up for 1 min
-Browser             live browser where the person signs in to a site
+login_browser()     a browser of ours where the person signs in to a site
+person_browser()    the person's own Chrome, connected with the extension
 Follow              something to watch until it ends (a ride, a delivery): survives restarts, never runs twice
 in_gateway()        True in the process that stays up; other processes load plugins too, and exit soon
 Store, write_private  small private JSON files in app-data/<id>/
 """
 from __future__ import annotations
 
+import base64
 import contextlib
 import fcntl
+import hashlib
+import hmac
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -44,7 +50,7 @@ def post(route: str, body: dict, timeout: int = 60) -> tuple[int, dict]:
 
 
 def account(name: str, params: dict | None = None) -> dict:
-    """Read the person's Grana Smart account: account("conta.transacoes", {...}). Same names and format as GB.dados on a page."""
+    """Read the person's Grana Smart account: account("grana.transacoes", {...}). Same names and format as GB.dados on a page."""
     st, r = post("conta", {"nome": name, "params": params or {}})
     if st != 200:
         raise RuntimeError(r.get("erro") or f"conta {st}")
@@ -60,11 +66,11 @@ def _turn() -> str:
     return get_session_env("HERMES_SESSION_CHAT_ID") if get_session_env("HERMES_SESSION_PLATFORM") == "grana_web" else ""
 
 
-def say(text: str, *, card: dict | None = None, cid: str = "", notify: bool = False) -> dict:
+def say(text: str, *, card: dict | None = None, cid: str = "", notify: bool = False, app: str = "") -> dict:
     """Post a message to the chat, with an optional card. notify=True also reaches the person outside the
     chat, on the channel they chose; the app does not pick it. Returns {id} and, with notify=True, {notified}: "sent", "held" (they
     got a button that opens the message), "failed", or "chat" (they want it only in the app)."""
-    body = {"texto": text, "cid": cid, "turno": _turn(), "notify": notify, **({"card": card} if card else {})}
+    body = {"texto": text, "cid": cid, "turno": _turn(), "notify": notify, **({"card": card} if card else {}), **({"app": app} if app else {})}
     for _ in range(4):
         st, r = post("conversa", body)
         if st == 200:
@@ -75,6 +81,68 @@ def say(text: str, *, card: dict | None = None, cid: str = "", notify: bool = Fa
     raise RuntimeError(f"conversa {st}")
 
 
+class App:
+    """The app a file belongs to. Nothing in the app repeats its own id: copying an app and renaming it is enough."""
+
+    def __init__(self, file):
+        here = Path(file).resolve()
+        self.root = next((p for p in here.parents if (p / "plugin.yaml").is_file()), here.parent)
+        self.id = self._id()
+        self.data = Path(HOME) / "app-data" / self.id              # private files
+        self.shared = Path(HOME) / "exportar" / "apps" / self.id   # what the page reads with GB.dados('arquivo', ...)
+
+    def _id(self) -> str:
+        try:
+            reg = json.loads(Path(HOME, ".apps.json").read_text("utf-8"))
+            for aid, i in reg.items():
+                if (i.get("plugin") or f"app-{aid}") == self.root.name:
+                    return aid
+        except (OSError, ValueError, AttributeError):
+            pass
+        try:   # outside a machine (tests)
+            aid = json.loads((self.root / "grana_app" / "app.json").read_text("utf-8")).get("id")
+        except (OSError, ValueError, AttributeError):
+            aid = ""
+        return aid or self.root.name.removeprefix("app-")
+
+    def config(self) -> dict:
+        """The answers the person gave in the app's settings, as they are now."""
+        try:
+            return json.loads((self.data / "config.json").read_text("utf-8"))
+        except FileNotFoundError:
+            return {}
+
+    def secret(self, key: str) -> str:
+        """An answer of type secret; "" if there is none. Read now: a changed key works without a restart."""
+        name = re.sub(r"[^A-Z0-9]+", "_", f"{self.root.name}_{key}".upper()).strip("_")
+        try:
+            lines = Path(HOME, ".env").read_text("utf-8").splitlines()
+        except FileNotFoundError:
+            return ""
+        v = next((ln.split("=", 1)[1] for ln in lines if ln.startswith(name + "=")), "")
+        return re.sub(r"\\(.)", r"\1", v[1:-1]) if v[:1] == '"' else v
+
+    def saved(self) -> dict:
+        """What the app's pages saved with GB.guardar(key, value)."""
+        st, r = post("apps", {"guardado": self.id})
+        if st != 200:
+            raise RuntimeError(f"saved {st}")
+        out = {}
+        for k, v in r["dados"].items():
+            try:
+                out[k] = json.loads(v)
+            except ValueError:   # written with localStorage, plain text
+                out[k] = v
+        return out
+
+    def say(self, text: str, *, card: dict | None = None, cid: str = "", notify: bool = False) -> dict:
+        return say(text, card={**card, "app": self.id} if card else None, cid=cid, notify=notify, app=self.id)
+
+
+def app(file) -> App:
+    return App(file)
+
+
 def keep_awake() -> None:
     """One heartbeat: keeps the machine up for 1 min. Repeat it for longer."""
     with open(f"{HOME}/.keep-awake", "a"):
@@ -82,14 +150,83 @@ def keep_awake() -> None:
     os.utime(f"{HOME}/.keep-awake")
 
 
-class Browser:
-    """mode "login": the screen is not recorded and the session is not kept there."""
+class BrowserError(RuntimeError):
+    """The person's Chrome did not answer, or refused. The message can be shown to them."""
 
-    def create(self, user, mode):
+
+class LoginBrowser:
+    """A browser of ours, opened only for the person to sign in to a site: not recorded, and the session is not kept there."""
+
+    def create(self, user, mode="login"):
         return post("navegador", {"acao": "criar", "modo": mode}, 100)
 
     def close(self, user, sid):
         return post("navegador", {"acao": "soltar", "id": sid}, 30)
+
+
+class PersonBrowser:
+    """The person's own Chrome, connected with the extension. Raises BrowserError."""
+
+    def __init__(self):
+        self._sid, self._n = "", 0
+        self._url = os.environ.get("GRANA_HUB_MCP") or ROUTER + "/browser/mcp"
+        self._rpc("initialize", {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "grana_kit", "version": "1"}})
+        self._rpc("notifications/initialized", None)
+
+    @staticmethod
+    def _key() -> str:
+        """Derived from the machine token, because routines do not get the environment."""
+        if k := os.environ.get("GRANA_BROWSER_KEY"):
+            return k
+        t = Path(TOKEN_FILE).read_text().strip()
+        return f"gbb-{t[4:-49]}-" + hmac.new(t.encode(), b"browser-mcp", hashlib.sha256).hexdigest()[:48]
+
+    def _rpc(self, method, params):
+        self._n += 1
+        body = {"jsonrpc": "2.0", "method": method, **({} if params is None else {"id": self._n, "params": params})}
+        h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+             "Authorization": "Bearer " + self._key(), **({"Mcp-Session-Id": self._sid} if self._sid else {})}
+        try:
+            with urllib.request.urlopen(urllib.request.Request(self._url, json.dumps(body).encode(), h), timeout=90) as r:
+                self._sid = r.headers.get("Mcp-Session-Id") or self._sid
+                text = r.read().decode("utf-8", "replace")
+        except OSError as e:
+            raise BrowserError(f"navegador: {type(e).__name__}") from e
+        for part in [ln[5:] for ln in text.splitlines() if ln.startswith("data:")] or [text]:
+            try:
+                d = json.loads(part)
+            except ValueError:
+                continue
+            if isinstance(d, dict) and d.get("id") == self._n:
+                if d.get("error"):
+                    raise BrowserError("navegador recusou o pedido")
+                return d.get("result") or {}
+        return {}
+
+    def run(self, *commands) -> tuple[bool, str]:
+        """(worked, output). With no Chrome connected, the output says to use conectar_navegador."""
+        r = self._rpc("tools/call", {"name": "browser", "arguments": {"commands": "\n".join(commands)}})
+        t = "\n".join(c.get("text", "") for c in r.get("content") or [])
+        return not r.get("isError") and "✗ step" not in t, t
+
+    def js(self, code: str) -> str:
+        """Runs a function in the tab and returns its whole text (base64, so the output format does not matter)."""
+        f = "async () => { const v = await (" + " ".join(x.strip() for x in code.splitlines()) + ")(); "
+        f += "const b = new TextEncoder().encode(String(v)); let s = ''; for (const x of b) s += String.fromCharCode(x); "
+        f += "return 'GS[' + btoa(s) + ']GS'; }"
+        ok, t = self.run('eval "' + f.replace('"', '\\"') + '" --max all')
+        m = re.search(r"GS\[([A-Za-z0-9+/=]*)\]GS", t)
+        if not ok or not m:
+            raise BrowserError("a aba não respondeu")
+        return base64.b64decode(m[1]).decode("utf-8", "replace")
+
+
+def login_browser() -> LoginBrowser:
+    return LoginBrowser()
+
+
+def person_browser() -> PersonBrowser:
+    return PersonBrowser()
 
 
 def write_private(path: Path, data: bytes) -> None:
@@ -156,8 +293,9 @@ class Follow:
 
     RETRY, SEND_FOR, BEAT = 60, 600, 20
 
-    def __init__(self, path: Path, step, *, limit: float = 6 * 3600, log=None):
+    def __init__(self, path: Path, step, *, limit: float = 6 * 3600, log=None, say=None):
         self.store, self.step, self.limit, self.log = Store(path), step, limit, log or (lambda **k: None)
+        self.say = say or globals()["say"]     # APP.say signs the notices with the app
         self._changed = threading.Condition()
 
     def start(self, key: str, **job) -> bool:
@@ -272,7 +410,7 @@ class Follow:
             if job is None or not job["notices"]:
                 return True
             try:
-                say(job["notices"][0], cid=job.get("cid") or "", notify=True)
+                self.say(job["notices"][0], cid=job.get("cid") or "", notify=True)
             except Exception as e:
                 self.log(event="follow_notice_error", key=key, reason=type(e).__name__)
                 return False

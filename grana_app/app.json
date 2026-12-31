@@ -8,28 +8,6 @@
   "A conversa em que você pediu a corrida e o canal de avisos que você escolheu, para avisar do carro."
  ],
  "limits": "Não chama nem cancela carro sem o seu toque, e não troca a forma de pagamento sozinho. O caminho não é oficial da Uber: pode parar de funcionar e a Uber pode restringir a sua conta.",
- "questions": [
-  {
-   "key": "ride_cap",
-   "formerly": "teto_corrida",
-   "type": "number",
-   "label": "Teto por corrida, em reais",
-   "help": "Acima disso, nenhum carro é chamado.",
-   "min": 5,
-   "max": 1000,
-   "optional": true
-  },
-  {
-   "key": "daily_cap",
-   "formerly": "teto_dia",
-   "type": "number",
-   "label": "Teto por 24 horas, em reais",
-   "help": "Soma dos pedidos feitos pelo app. Sem os dois tetos, o app só mostra preços.",
-   "min": 5,
-   "max": 5000,
-   "optional": true
-  }
- ],
  "pages": [
   {
    "file": "uber.html",
