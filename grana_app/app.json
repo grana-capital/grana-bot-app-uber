@@ -5,7 +5,7 @@
  "about": "Peça no chat, por exemplo “uber pra casa”. Você vê o endereço, o preço e a forma de pagamento num cartão, e o carro só é chamado quando você toca em Chamar o carro. Depois o Grana Smart avisa motorista, placa, PIN, chegada e valor final.",
  "access": [
   "A sua conta da Uber. Você entra no site da Uber por um navegador aberto pelo Grana Smart, que não grava essa tela. A sessão fica guardada na máquina do seu Grana Smart.",
-  "A conversa em que você pediu a corrida e o seu WhatsApp, para os avisos do carro."
+  "A conversa em que você pediu a corrida e o canal de avisos que você escolheu, para avisar do carro."
  ],
  "limits": "Não chama nem cancela carro sem o seu toque, e não troca a forma de pagamento sozinho. O caminho não é oficial da Uber: pode parar de funcionar e a Uber pode restringir a sua conta.",
  "questions": [

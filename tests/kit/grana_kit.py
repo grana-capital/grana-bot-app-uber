@@ -1,9 +1,12 @@
 """What Grana Bot offers to every app: `import grana_kit`. Contract in docs/apps-format.md.
 
 post(route, body)   raw call to the router, as this machine
-say(text, ...)      message in the chat, with an optional card, and on WhatsApp
+account(name, ...)  read the person's Grana Smart account
+say(text, ...)      message in the chat, with an optional card; notify=True reaches the person
 keep_awake()        one heartbeat: the machine stays up for 1 min
 Browser             live browser where the person signs in to a site
+Follow              something to watch until it ends (a ride, a delivery): survives restarts, never runs twice
+in_gateway()        True in the process that stays up; other processes load plugins too, and exit soon
 Store, write_private  small private JSON files in app-data/<id>/
 """
 from __future__ import annotations
@@ -12,6 +15,9 @@ import contextlib
 import fcntl
 import json
 import os
+import secrets
+import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -37,9 +43,28 @@ def post(route: str, body: dict, timeout: int = 60) -> tuple[int, dict]:
             return e.code, {}
 
 
-def say(text: str, *, card: dict | None = None, cid: str = "", whatsapp: bool = False) -> dict:
-    """Post a message to the chat, with an optional card."""
-    body = {"texto": text, "cid": cid, "whatsapp": whatsapp, **({"card": card} if card else {})}
+def account(name: str, params: dict | None = None) -> dict:
+    """Read the person's Grana Smart account: account("conta.transacoes", {...}). Same names and format as GB.dados on a page."""
+    st, r = post("conta", {"nome": name, "params": params or {}})
+    if st != 200:
+        raise RuntimeError(r.get("erro") or f"conta {st}")
+    return r["dados"]
+
+
+def _turn() -> str:
+    """Chat being answered right now by whoever called us; "" outside a turn of the app's chat (thread, routine, WhatsApp)."""
+    try:
+        from gateway.session_context import get_session_env
+    except ImportError:
+        return ""
+    return get_session_env("HERMES_SESSION_CHAT_ID") if get_session_env("HERMES_SESSION_PLATFORM") == "grana_web" else ""
+
+
+def say(text: str, *, card: dict | None = None, cid: str = "", notify: bool = False) -> dict:
+    """Post a message to the chat, with an optional card. notify=True also reaches the person outside the
+    chat, on the channel they chose; the app does not pick it. Returns {id} and, with notify=True, {notified}: "sent", "held" (they
+    got a button that opens the message), "failed", or "chat" (they want it only in the app)."""
+    body = {"texto": text, "cid": cid, "turno": _turn(), "notify": notify, **({"card": card} if card else {})}
     for _ in range(4):
         st, r = post("conversa", body)
         if st == 200:
@@ -69,7 +94,7 @@ class Browser:
 
 def write_private(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")   # two writers at once: each has its own
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(data)
@@ -115,3 +140,140 @@ class Store:
     def clear(self) -> None:
         with self._lock():
             self.path.unlink(missing_ok=True)
+
+
+def in_gateway() -> bool:
+    return "gateway" in " ".join(sys.argv[:2])
+
+
+class Follow:
+    """Watches things until they end. In register(): `if grana_kit.in_gateway(): FOLLOW.resume()`.
+
+    step(job, say) looks once and returns the seconds until the next look, or None when it is over. `job` is a dict kept on disk:
+    what step changes is saved. say(text) queues a notice, saved together with those changes and sent in order; what fails to send
+    is tried again. An error in step is logged and step runs again. The machine stays up while there is a job.
+    One thread per job: a new copy of the plugin takes the jobs over, and the old one leaves without saving or sending."""
+
+    RETRY, SEND_FOR, BEAT = 60, 600, 20
+
+    def __init__(self, path: Path, step, *, limit: float = 6 * 3600, log=None):
+        self.store, self.step, self.limit, self.log = Store(path), step, limit, log or (lambda **k: None)
+        self._changed = threading.Condition()
+
+    def start(self, key: str, **job) -> bool:
+        """False if this key is already being watched. The notices go to the chat being answered now, or to `cid`."""
+        new = {"cid": _turn(), **job, "started": time.time(), "owner": secrets.token_hex(6), "notices": []}
+        if not self.store.update(lambda d: d.setdefault(key, new) is new):
+            return False
+        self._run(key, new["owner"])
+        return True
+
+    def stop(self, key: str) -> bool:
+        gone = self.store.pop(key) is not None
+        self.wake()
+        return gone
+
+    def update(self, key: str, **fields) -> bool:
+        ok = self.store.update(lambda d: key in d and (d[key].update(fields) or True))
+        self.wake()
+        return ok
+
+    def wake(self) -> None:
+        """Look again now, without waiting for the pause to end."""
+        with self._changed:
+            self._changed.notify_all()
+
+    def jobs(self) -> dict:
+        return {k: j for k, j in self.store.read().items() if not j.get("over")}
+
+    def resume(self) -> int:
+        def take(d):
+            for j in d.values():
+                j["owner"] = secrets.token_hex(6)
+            return {k: j["owner"] for k, j in d.items()}
+        mine = self.store.update(take) if self.store.path.exists() else {}
+        for key, owner in mine.items():
+            self._run(key, owner)
+        return len(mine)
+
+    def _run(self, key: str, owner: str) -> None:
+        threading.Thread(target=self._loop, args=(key, owner), daemon=True, name=f"follow-{key}"[:40]).start()
+
+    def _mine(self, key: str, owner: str) -> dict | None:
+        j = self.store.read().get(key)
+        return j if j and j.get("owner") == owner else None
+
+    def _save(self, key: str, owner: str, fn) -> bool:
+        return self.store.update(lambda d: d.get(key, {}).get("owner") == owner and (fn(d, d[key]) or True))
+
+    def _loop(self, key: str, owner: str) -> None:
+        end = threading.Event()
+
+        def beat():
+            while not end.is_set():
+                with contextlib.suppress(OSError):
+                    keep_awake()
+                end.wait(self.BEAT)
+        threading.Thread(target=beat, daemon=True).start()
+        try:
+            while True:
+                try:
+                    pause = self._look(key, owner)
+                except Exception as e:      # unreadable file, full disk: the job stays where it is
+                    self.log(event="follow_error", key=key, reason=type(e).__name__)
+                    pause = self.RETRY
+                if pause is None:
+                    return
+                with self._changed:
+                    self._changed.wait(max(0.0, pause))
+        finally:
+            end.set()
+
+    def _look(self, key: str, owner: str) -> float | None:
+        job = self._mine(key, owner)
+        if job is None:
+            return None
+        pause = 0.0
+        if not job.get("over"):
+            before, said = json.loads(json.dumps(job)), []
+            try:
+                pause = self.step(job, said.append)
+            except Exception as e:
+                self.log(event="follow_step_error", key=key, reason=type(e).__name__)
+                pause = self.RETRY
+            if pause is not None and time.time() - job["started"] > self.limit:
+                self.log(event="follow_limit", key=key)
+                pause = None
+
+            def fn(d, now):     # only what step changed: the app may have changed the job meanwhile
+                kept = ("owner", "started", "notices", "over")
+                now.update({k: v for k, v in job.items() if k not in kept and before.get(k) != v})
+                for k in before.keys() - job.keys() - set(kept):
+                    now.pop(k, None)
+                now["notices"] = [*now["notices"], *said]
+                if pause is None:
+                    now["over"] = time.time()
+            if not self._save(key, owner, fn):
+                return None
+        sent = self._send(key, owner)
+        job = self._mine(key, owner)
+        if job is None:
+            return None
+        if not job.get("over"):
+            return pause if sent else min(pause, self.RETRY)
+        if sent or time.time() - job["over"] > self.SEND_FOR:
+            self.store.update(lambda d: d.get(key, {}).get("owner") == owner and d.pop(key))
+            return None
+        return self.RETRY
+
+    def _send(self, key: str, owner: str) -> bool:
+        while True:
+            job = self._mine(key, owner)
+            if job is None or not job["notices"]:
+                return True
+            try:
+                say(job["notices"][0], cid=job.get("cid") or "", notify=True)
+            except Exception as e:
+                self.log(event="follow_notice_error", key=key, reason=type(e).__name__)
+                return False
+            self._save(key, owner, lambda d, now: now["notices"].pop(0) and None)

@@ -3,7 +3,6 @@ No tool confirms a ride: only the `card` service does, and it is called by the p
 import json
 import logging
 import os
-import sys
 import threading
 from pathlib import Path
 
@@ -75,7 +74,7 @@ def _post_card(user, pid, summary) -> str:
 
 
 UBER = Uber(DATA, log=lambda **k: logger.info("%s", json.dumps(k, ensure_ascii=False, default=str)),
-            notify=lambda user, text, cid: grana_kit.say(text, cid=cid, whatsapp=True),
+            notify=lambda user, text, cid: grana_kit.say(text, cid=cid, notify=True),
             card=_post_card, nav=grana_kit.Browser(), limits=_limits, wake=lambda user: grana_kit.keep_awake(),
             pending=Pending(str(DATA / "pending.json")))
 
@@ -171,5 +170,5 @@ def register(ctx):
     for name, desc, params, fn, emoji in _TOOLS:
         ctx.register_tool(name=name, toolset="uber", schema={"name": name, "description": desc, "parameters": params},
                           handler=lambda args, _fn=fn, **kw: json.dumps(_fn(args or {}), ensure_ascii=False), emoji=emoji)
-    if "gateway" in " ".join(sys.argv[:2]):   # other processes load plugins too, and exit soon
+    if grana_kit.in_gateway():   # other processes load plugins too, and exit soon
         UBER.resume()      # a ride was under way when the engine restarted or reloaded the plugin
