@@ -48,5 +48,6 @@
  "account": {
   "title": "Conta da Uber",
   "button": "Conectar a Uber"
- }
+ },
+ "leave_warning": true
 }

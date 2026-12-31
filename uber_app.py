@@ -479,6 +479,13 @@ class Uber:
                              "node": "o navegador do login não abriu"}.get(job["reason"], "não deu para entrar")
         return out
 
+    def leave_warning(self, user: str) -> str:
+        """What the person must know before disconnecting or removing the app. From disk: it works with Uber down."""
+        if not (self._folder(user) / "watch.json").exists():
+            return ""
+        return "Há uma corrida em andamento. Se você desconectar ou remover, o Grana Smart para de acompanhar e de avisar. " \
+               "Isso não cancela a corrida: siga ou cancele pelo app da Uber."
+
     def disconnect(self, user: str) -> dict:
         """Deletes the session. The order log (booking.json) stays: otherwise reconnecting would reset the 24 h cap."""
         with self._lock:

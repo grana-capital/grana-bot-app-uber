@@ -42,12 +42,12 @@ function draw(d){
   $('#atual').innerHTML='<h2>Corrida agora</h2>'+(cr.error?'<p class="ub-v">'+esc(cr.error.message)+'</p>'
     :!t?'<p class="ub-v">'+(cr.active===false?'Nenhuma corrida em andamento.':'A Uber não informou se há corrida. Confira no aplicativo dela.')+'</p>'
     :'<p class="ub-big">'+esc(t.status)+'</p><dl class="ub-kv">'+row('Previsão',t.eta)+row('Motorista',t.driver+(t.rating?' · '+t.rating+'★':''))
-      +row('Carro',t.vehicle)+row('Placa',t.plate)+row('PIN',t.pin,'ub-pin')+row('Valor',t.price)+'</dl>');
+      +row('Carro',t.vehicle)+row('Placa',t.plate)+row('PIN',t.pin,'ub-pin')+row('Valor',GB.valor(t.price||''))+'</dl>');
 
   $('#conta').innerHTML='<h2>Conta e tetos</h2><dl class="ub-kv">'+
     '<dt>Situação</dt><dd>'+(connected?tag('Conectada','ok'):tag('Sem conta','bad'))+'</dd>'+
-    '<dt>Por corrida</dt><dd>'+(d.per_ride?esc(d.per_ride):'<span class="ub-n">sem teto: só cota</span>')+'</dd>'+
-    '<dt>Por dia (24 h)</dt><dd>'+(d.per_day?esc(d.per_day):'<span class="ub-n">sem teto: só cota</span>')+'</dd>'+
+    '<dt>Por corrida</dt><dd>'+(d.per_ride?esc(GB.valor(d.per_ride)):'<span class="ub-n">sem teto: só cota</span>')+'</dd>'+
+    '<dt>Por dia (24 h)</dt><dd>'+(d.per_day?esc(GB.valor(d.per_day)):'<span class="ub-n">sem teto: só cota</span>')+'</dd>'+
     '<dt>Pode pedir</dt><dd>'+(d.can_request?tag('sim','ok'):tag('não','warn'))+'</dd>'+
     '</dl>'+(d.can_request?'':'<p class="ub-n" style="margin-top:10px">Sem conta conectada ou sem teto, o app só mostra preços.</p>');
 
@@ -57,9 +57,9 @@ function draw(d){
     $('#lista').innerHTML='<p class="ub-v">—</p>'; return;
   }
   const L=g.rides||[];
-  $('#mes').innerHTML='<p class="ub-big">'+esc(g.total||'R$ 0,00')+'</p><p class="ub-n">'+L.length+(L.length===1?' corrida':' corridas')+' neste mês'+(g.incomplete?'. O total pode ser maior: faltou ler alguma corrida.':'')+'</p>';
+  $('#mes').innerHTML='<p class="ub-big">'+esc(GB.valor(g.total||'R$ 0,00'))+'</p><p class="ub-n">'+L.length+(L.length===1?' corrida':' corridas')+' neste mês'+(g.incomplete?'. O total pode ser maior: faltou ler alguma corrida.':'')+'</p>';
   $('#lista').innerHTML=L.length?'<table class="ub-tb"><tr><th>Quando</th><th>Corrida</th><th class="r">Valor</th></tr>'+
-    L.slice(0,20).map(x=>'<tr><td>'+esc(x.when||'—')+'</td><td>'+esc(x.title||'Corrida')+'</td><td class="r">'+esc(x.value||'—')+'</td></tr>').join('')+
+    L.slice(0,20).map(x=>'<tr><td>'+esc(x.when||'—')+'</td><td>'+esc(x.title||'Corrida')+'</td><td class="r">'+esc(GB.valor(x.value||'—'))+'</td></tr>').join('')+
     '</table>'+(L.length>20?'<p class="ub-n">Mostrando 20 de '+L.length+'.</p>':''):'<p class="ub-v">Nenhuma corrida neste mês.</p>';
 }
 
@@ -68,6 +68,7 @@ let tm=null, last='';
 const again=ms=>{clearTimeout(tm); tm=setTimeout(()=>{if(GB.visivel()) read()},ms)};
 const load=()=>GB.servico('summary').then(r=>{clearTimeout(tm); if(((r||{}).ride||{}).ride) again(15000); return r||{}},e=>{again(20000); throw e});
 const show=d=>{last=JSON.stringify(d); draw(d)};
+GB.aoEsconderValores(()=>{if(last) draw(JSON.parse(last))});
 function fail(){
   last='';
   $('#quem').textContent='Não consegui falar com a Uber agora.';

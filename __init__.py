@@ -129,6 +129,7 @@ def _connect(p: dict) -> dict:
 SERVICES = {
     "summary": lambda p: {**UBER.state(ME), "ride": UBER.ride(ME), "spending": UBER.spending(ME)},
     "card": _tap,
+    "leave_warning": lambda p: {"text": UBER.leave_warning(ME)},
     "account": _account,
     "account_connect": _connect,
     "account_disconnect": lambda p: UBER.disconnect(ME),
