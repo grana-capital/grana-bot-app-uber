@@ -66,7 +66,7 @@ function draw(d){
 let tm=null, last='';
 // While a ride is on, read again every 15 s, only with the page on screen: hidden, it must not keep the machine awake.
 const again=ms=>{clearTimeout(tm); tm=setTimeout(()=>{if(GB.visivel()) read()},ms)};
-const load=()=>GB.dados('servico',{nome:'summary'}).then(r=>{clearTimeout(tm); if(((r||{}).ride||{}).ride) again(15000); return r||{}},e=>{again(20000); throw e});
+const load=()=>GB.servico('summary').then(r=>{clearTimeout(tm); if(((r||{}).ride||{}).ride) again(15000); return r||{}},e=>{again(20000); throw e});
 const show=d=>{last=JSON.stringify(d); draw(d)};
 function fail(){
   last='';

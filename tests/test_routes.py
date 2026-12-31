@@ -41,7 +41,7 @@ def ok(nome, cond, extra=""):
     print(("  ok   " if cond else "  FALHA ") + nome + (f"   ({extra})" if extra and not cond else ""))
 
 
-EST = {"pessoa": {"apps": {"uber": {"versao": "0.2.0", "em": 1, "paginas": {"uber.html": {"id": "UberPag00001", "h": ""}}}}}}
+EST = {"pessoa": {"apps": {"uber": {"versao": "0.2.0", "em": 1, "paginas": {"uber.html": {"id": "app.uber", "h": ""}}}}}}
 R._llm_segredo = lambda: b"segredo-teste"
 R.maq_token = lambda u: "maq-" + u + "-tok"
 R.maq_user_do_token = lambda t: t[4:-4] if t.startswith("maq-") and t.endswith("-tok") else None
@@ -55,7 +55,7 @@ R.wa_enviar = lambda w, t: WA.append(t)
 R.CONV[("pessoa", "conv1")] = {"sid": None, "msgs": []}
 R.na_fly = lambda u: True
 R.fly_get = lambda *a, **k: 200
-R.pag_indice = lambda u: {"UberPag00001": {}, "outra0000001": {}}
+R.pag_indice = lambda u: {"app.uber": {}, "outra0000001": {}}
 R._bucket_json = lambda *a, **k: {}
 LOGADO = {"v": "pessoa"}
 R.H._app_user = lambda self: LOGADO["v"]
@@ -85,7 +85,7 @@ def sobe(h):
 
 B, M = sobe(R.H), sobe(Maquina)
 R._conv_req = lambda u, rota, d: urllib.request.Request(f"{M}/{rota}", method="POST", data=json.dumps(d).encode())
-P.bridge.ROUTER, P.bridge.TOKEN_FILE = B, CASA + "/token"
+P.grana_kit.ROUTER, P.grana_kit.TOKEN_FILE = B, CASA + "/token"
 open(CASA + "/token", "w").write(R.maq_token("pessoa"))
 P.DATA.mkdir(parents=True, exist_ok=True)
 
@@ -162,9 +162,9 @@ ok("segundo toque: mesmo resultado, um carro só", d["cartao"]["estado"] == "ok"
 ok("id inventado não chama", req("/app/api/apps/uber/cartao", {**toque, "id": "inventado123"})[1]["cartao"]["fim"].startswith("Este cartão venceu"))
 
 print("3) página, conta, avisos e tetos")
-s, d = R.pag_dados("pessoa", "UberPag00001", "servico", {"nome": "summary"})
+s, d = R.pag_dados("pessoa", "app.uber", "servico", {"nome": "summary"})
 ok("a página lê o resumo", s == 200 and d["dados"]["connected"] and "spending" in d["dados"], str(d)[:200])
-ok("a página não alcança o cartão", R.pag_dados("pessoa", "UberPag00001", "servico", {"nome": "card"})[0] == 404)
+ok("a página não alcança o cartão", R.pag_dados("pessoa", "app.uber", "servico", {"nome": "card"})[0] == 404)
 ok("página comum não alcança serviço", R.pag_dados("pessoa", "outra0000001", "servico", {"nome": "summary"})[0] == 404)
 ok("conta conectada", req("/app/api/apps/uber/conta", {})[1].get("conectada") is True)
 P.UBER.notify(P.ME, "O carro está na porta.", "conv1")

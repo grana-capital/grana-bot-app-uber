@@ -7,12 +7,14 @@ import sys
 import threading
 from pathlib import Path
 
-from .grana_app import bridge
+import grana_kit
+
+from .pending import Pending
 from .uber_app import CARD_TTL, Uber
 
 logger = logging.getLogger(__name__)
 HERE = Path(__file__).parent
-DATA = Path(bridge.HOME) / "app-data" / "uber"
+DATA = Path(grana_kit.HOME) / "app-data" / "uber"
 ME = "me"      # the machine belongs to one person
 _TAP = threading.Lock()
 
@@ -37,7 +39,7 @@ def _migrate(base: Path = DATA) -> None:
 
 
 _migrate()
-_DONE = bridge.Pending(str(DATA / "done.json"))   # a second tap gets the same result
+_DONE = Pending(str(DATA / "done.json"))   # a second tap gets the same result
 
 
 def _limits() -> dict:
@@ -69,13 +71,13 @@ def card(pid: str, r: dict, state: str = "", result: str = "") -> dict:
 
 def _post_card(user, pid, summary) -> str:
     text = "Confira a taxa e decida no cartão." if summary.get("kind") == "cx" else "Confira a corrida e decida no cartão."
-    return str(bridge.say(text, card=card(pid, summary)).get("id") or "")
+    return str(grana_kit.say(text, card=card(pid, summary)).get("id") or "")
 
 
 UBER = Uber(DATA, log=lambda **k: logger.info("%s", json.dumps(k, ensure_ascii=False, default=str)),
-            notify=lambda user, text, cid: bridge.say(text, cid=cid, whatsapp=True),
-            card=_post_card, nav=bridge.Browser(), limits=_limits, wake=lambda user: bridge.keep_awake(),
-            pending=bridge.Pending(str(DATA / "pending.json")))
+            notify=lambda user, text, cid: grana_kit.say(text, cid=cid, whatsapp=True),
+            card=_post_card, nav=grana_kit.Browser(), limits=_limits, wake=lambda user: grana_kit.keep_awake(),
+            pending=Pending(str(DATA / "pending.json")))
 
 RESULT = {"done": "Carro pedido. Eu aviso aqui quando houver motorista.", "cancelled": "Corrida cancelada.",
           "declined": "Nenhum carro foi chamado.", "kept": "A corrida continua.",
