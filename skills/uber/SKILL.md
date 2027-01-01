@@ -1,6 +1,6 @@
 ---
 name: uber
-description: Pedir, acompanhar e cancelar corrida de Uber na conta da própria pessoa.
+description: Use quando o usuário fala de Uber, corrida, táxi, motorista, carro para ir a algum lugar.
 ---
 
 # Uber

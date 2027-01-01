@@ -67,7 +67,7 @@ class Maquina(BaseHTTPRequestHandler):
 
     def do_POST(self):
         d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        fn = Ctx.rpc.get(d["nome"]) if d["app"] == "uber" else None
+        fn = HAVE.services.get(d["nome"]) if d["app"] == "uber" else None
         b = json.dumps(fn(d["params"], session_id=None) if fn else {}).encode()
         self.send_response(200 if fn else 404)
         self.send_header("Content-Length", str(len(b)))
@@ -118,26 +118,14 @@ P.UBER._save_session(P.ME, {"ua": "Mozilla/5.0 (teste)", "cookies": FK.COOKIES, 
 maq = {"Authorization": "Bearer " + R.maq_token("pessoa")}
 
 
-class Ctx:
-    rpc = {}
-    t = {}
+import grana_kit  # noqa: E402
 
-    def register_tool(self, name, handler, **k):
-        self.t[name] = handler
-
-    def register_skill(self, *a):
-        pass
-
-    def register_rpc(self, name, fn):
-        self.rpc[name] = fn
-
-
-P.register(Ctx())
-tool = lambda n, **a: json.loads(Ctx.t[n](a, task_id="x"))  # noqa: E731
+HAVE = grana_kit.offline(P)
+tool = lambda n, **a: json.loads(HAVE.tools[n](a, task_id="x"))  # noqa: E731
 CASA_A = {"pickup": "Casa", "dropoff": "Airport"}
 
 print("1) o bot prepara; nenhuma ferramenta confirma")
-ok("ferramentas", sorted(Ctx.t) == ["uber_cancel", "uber_options", "uber_request", "uber_ride", "uber_spending", "uber_status"])
+ok("ferramentas", sorted(HAVE.tools) == ["uber_cancel", "uber_options", "uber_request", "uber_ride", "uber_spending", "uber_status"])
 ok("o estado traz as regras", "Pedir" in tool("uber_status")["rules"])
 ok("cota", len(tool("uber_options", **CASA_A).get("options") or []) >= 2)
 r = tool("uber_request", option="UberX", **CASA_A)

@@ -5,15 +5,18 @@ import logging
 import os
 import threading
 from pathlib import Path
+from typing import Annotated
 
 import grana_kit
+from hermes_sdk import Plugin
+from pydantic import Field
 
 from .pending import Pending
 from .uber_app import CARD_TTL, Uber
 
 logger = logging.getLogger(__name__)
-HERE = Path(__file__).parent
-APP = grana_kit.app(__file__)
+plugin = Plugin()
+APP = grana_kit.app(__file__, plugin)
 DATA = APP.data
 ME = "me"      # the machine belongs to one person
 _TAP = threading.Lock()
@@ -135,44 +138,52 @@ RPC = {
     "grana.account_connect": _connect,
     "grana.account_disconnect": lambda p: UBER.disconnect(ME),
 }
+for _name, _fn in RPC.items():
+    APP.service(_name)(lambda _fn=_fn, **p: _fn(p))
+APP.on_start(UBER.resume)      # a ride was under way when the engine restarted or reloaded the plugin
+
+Pickup = Annotated[str, Field(description="endereço de saída", min_length=1)]
+Dropoff = Annotated[str, Field(description="endereço de chegada", min_length=1)]
+Payment = Annotated[str | None, Field(description="nome exato; só se a pessoa escolheu")]
 
 
-def _status(a):
-    rules = (HERE / "skills" / "uber" / "SKILL.md").read_text("utf-8").split("---", 2)[-1].strip()
-    return {**UBER.state(ME), "ride": UBER.ride(ME), "rules": rules}
+@plugin.tool(toolset="uber", emoji="🚗")
+@APP.answers
+def uber_options(pickup: Pickup, dropoff: Dropoff, payment: Payment = None) -> dict:
+    """Ver as opções e o preço de uma corrida (UberX, Taxi...) entre dois endereços. Não chama carro."""
+    return UBER.options(ME, pickup, dropoff, payment or "")
 
 
-def _params(required=(), **props):
-    return {"type": "object", "properties": {k: {"type": "string", "description": v} for k, v in props.items()},
-            **({"required": list(required)} if required else {})}
+@plugin.tool(toolset="uber", emoji="🚕")
+@APP.answers
+def uber_request(pickup: Pickup, dropoff: Dropoff, option: Annotated[str, Field(description="ex.: UberX", min_length=1)], payment: Payment = None) -> dict:
+    """Preparar uma corrida: manda o cartão com preço e o botão Chamar o carro para a pessoa. Não chama carro sozinho — o carro só sai com o toque dela no cartão."""
+    return UBER.request(ME, pickup, dropoff, option, payment or "")
 
 
-_WAY = {"pickup": "endereço de saída", "dropoff": "endereço de chegada"}
-_PAY = {"payment": "nome exato; só se a pessoa escolheu"}
-_TOOLS = [
-    ("uber_options", "Ver as opções e o preço de uma corrida (UberX, Taxi...) entre dois endereços. Não chama carro.",
-     _params(("pickup", "dropoff"), **_WAY, **_PAY),
-     lambda a: UBER.options(ME, a.get("pickup", ""), a.get("dropoff", ""), a.get("payment", "")), "🚗"),
-    ("uber_request", "Preparar uma corrida: manda o cartão com preço e o botão Chamar o carro para a pessoa. "
-     "Não chama carro sozinho — o carro só sai com o toque dela no cartão.",
-     _params(("pickup", "dropoff", "option"), **_WAY, option="ex.: UberX", **_PAY),
-     lambda a: UBER.request(ME, a.get("pickup", ""), a.get("dropoff", ""), a.get("option", ""), a.get("payment", "")), "🚕"),
-    ("uber_cancel", "Mostrar a taxa e mandar o cartão de cancelamento da corrida atual. Só quando a pessoa pedir. "
-     "Não cancela sozinho: quem cancela é o toque dela.", _params(), lambda a: UBER.cancel(ME), "🛑"),
-    ("uber_ride", "Ler a corrida atual: motorista, carro, placa, PIN, previsão e fase.", _params(), lambda a: UBER.ride(ME), "📍"),
-    ("uber_spending", "Quanto a pessoa gastou de Uber neste mês e as últimas corridas.", _params(), lambda a: UBER.spending(ME), "💸"),
-    ("uber_status", "Se a conta da Uber está conectada, os tetos e se já dá para pedir. Chame primeiro. Traz as regras do app: "
-     "siga-as. A conta se conecta em Apps → Uber, não em Conexões; casa e trabalho vêm da conta da Uber.", _params(), _status, "🔌"),
-]
+@plugin.tool(toolset="uber", emoji="🛑")
+@APP.answers
+def uber_cancel() -> dict:
+    """Mostrar a taxa e mandar o cartão de cancelamento da corrida atual. Só quando a pessoa pedir. Não cancela sozinho: quem cancela é o toque dela."""
+    return UBER.cancel(ME)
 
 
-def register(ctx):
-    for name, fn in RPC.items():
-        ctx.register_rpc(name, lambda p, _fn=fn, **kw: _fn(p))
-    ctx.register_skill("uber", HERE / "skills" / "uber" / "SKILL.md",
-                       "Use quando o usuário fala de Uber, corrida, táxi, motorista, carro para ir a algum lugar.")
-    for name, desc, params, fn, emoji in _TOOLS:
-        ctx.register_tool(name=name, toolset="uber", schema={"name": name, "description": desc, "parameters": params},
-                          handler=lambda args, _fn=fn, **kw: json.dumps(_fn(args or {}), ensure_ascii=False), emoji=emoji)
-    if grana_kit.in_gateway():   # other processes load plugins too, and exit soon
-        UBER.resume()      # a ride was under way when the engine restarted or reloaded the plugin
+@plugin.tool(toolset="uber", emoji="📍")
+@APP.answers
+def uber_ride() -> dict:
+    """Ler a corrida atual: motorista, carro, placa, PIN, previsão e fase."""
+    return UBER.ride(ME)
+
+
+@plugin.tool(toolset="uber", emoji="💸")
+@APP.answers
+def uber_spending() -> dict:
+    """Quanto a pessoa gastou de Uber neste mês e as últimas corridas."""
+    return UBER.spending(ME)
+
+
+@plugin.tool(toolset="uber", emoji="🔌")
+@APP.answers(rules=True)
+def uber_status() -> dict:
+    """Se a conta da Uber está conectada, os tetos e se já dá para pedir. Chame primeiro. Traz as regras do app: siga-as. A conta se conecta em Apps → Uber, não em Conexões; casa e trabalho vêm da conta da Uber."""
+    return {**UBER.state(ME), "ride": UBER.ride(ME)}
